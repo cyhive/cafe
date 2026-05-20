@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { apiUrl } from '@/lib/api';
 
 type Mode = 'login' | 'signup';
 
@@ -58,11 +59,9 @@ function AuthFormContent() {
     setSuccess('');
 
     try {
-      // Changed to your specific local network IP and port 5000 to link with server.js
-      const API_BASE = 'http://192.168.1.23:5001'; 
       const endpoint = mode === 'login'
-        ? `${API_BASE}/api/auth/login`
-        : `${API_BASE}/api/auth/signup`;
+        ? apiUrl('/api/auth/login')
+        : apiUrl('/api/auth/signup');
 
       const body = mode === 'signup'
         ? { name: name.trim(), phone }
@@ -118,7 +117,7 @@ function AuthFormContent() {
   };
 
   return (
-    <div className="relative w-full max-w-sm">
+    <div className="relative z-10 w-full max-w-sm mx-auto touch-manipulation">
       {/* Logo */}
       <div className="text-center mb-10">
         <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-green-600 mb-4 shadow-lg shadow-green-900/50">
@@ -143,8 +142,9 @@ function AuthFormContent() {
           {(['login', 'signup'] as Mode[]).map((m) => (
             <button
               key={m}
+              type="button"
               onClick={() => switchMode(m)}
-              className={`flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 capitalize ${
+              className={`flex-1 min-h-[44px] py-2 rounded-lg text-sm font-semibold transition-all duration-200 capitalize ${
                 mode === m
                   ? 'bg-green-600 text-white shadow-md'
                   : 'text-slate-500 hover:text-slate-300'
@@ -216,9 +216,10 @@ function AuthFormContent() {
         )}
 
         <button
+          type="button"
           onClick={handleSubmit}
           disabled={loading || phone.length !== 10 || (mode === 'signup' && name.trim().length < 2)}
-          className="w-full bg-green-600 hover:bg-green-500 disabled:bg-slate-700 disabled:text-slate-500 text-white font-bold py-3.5 rounded-xl transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 text-sm shadow-lg shadow-green-900/30"
+          className="w-full min-h-[48px] bg-green-600 hover:bg-green-500 disabled:bg-slate-700 disabled:text-slate-500 text-white font-bold py-3.5 rounded-xl transition-all duration-200 active:scale-95 flex items-center justify-center gap-2 text-sm shadow-lg shadow-green-900/30"
         >
           {loading ? (
             <>
@@ -236,11 +237,23 @@ function AuthFormContent() {
         <p className="text-center text-slate-600 text-xs mt-4">
           {mode === 'login' ? (
             <>New here?{' '}
-              <button onClick={() => switchMode('signup')} className="text-green-500 hover:text-green-400 font-semibold">Sign up</button>
+              <button
+                type="button"
+                onClick={() => switchMode('signup')}
+                className="text-green-500 hover:text-green-400 font-semibold min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1 -mx-1"
+              >
+                Sign up
+              </button>
             </>
           ) : (
             <>Already registered?{' '}
-              <button onClick={() => switchMode('login')} className="text-green-500 hover:text-green-400 font-semibold">Login</button>
+              <button
+                type="button"
+                onClick={() => switchMode('login')}
+                className="text-green-500 hover:text-green-400 font-semibold min-h-[44px] min-w-[44px] inline-flex items-center justify-center px-1 -mx-1"
+              >
+                Login
+              </button>
             </>
           )}
         </p>
@@ -255,23 +268,30 @@ export default function AuthPage() {
   return (
     <div
       style={{ fontFamily: "'Georgia', serif" }}
-      className="min-h-screen bg-[#0f0f0f] flex items-center justify-center p-4 relative overflow-hidden"
+      className="min-h-dvh min-h-[100dvh] bg-[#0f0f0f] flex items-center justify-center px-4 py-8 relative overflow-x-hidden"
     >
-      <div 
-        className="absolute inset-0 opacity-[0.03]" 
+      {/* Decorative layers must not capture taps (fixes mobile “dead” controls) */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 opacity-[0.03]"
         style={{
           backgroundImage: `radial-gradient(circle at 1px 1px, white 1px, transparent 0)`,
-          backgroundSize: '32px 32px'
-        }} 
+          backgroundSize: "32px 32px",
+        }}
       />
-      <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] rounded-full bg-green-900/20 blur-[120px] pointer-events-none" />
+      <div
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[min(100vw,500px)] h-[min(100vw,500px)] max-w-[500px] max-h-[500px] rounded-full bg-green-900/20 blur-[120px]"
+      />
 
-      <Suspense fallback={
-        <div className="text-center text-slate-400 flex flex-col items-center gap-2">
-          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-500"></div>
-          <p className="text-sm">Initializing Secure Interface...</p>
-        </div>
-      }>
+      <Suspense
+        fallback={
+          <div className="relative z-10 text-center text-slate-400 flex flex-col items-center gap-2">
+            <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-green-500" />
+            <p className="text-sm">Initializing Secure Interface...</p>
+          </div>
+        }
+      >
         <AuthFormContent />
       </Suspense>
     </div>

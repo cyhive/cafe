@@ -5,6 +5,7 @@ import { CategorySidebar } from './components/CategorySidebar';
 import { FoodCard } from './components/FoodCard';
 import { SearchBar } from './components/SearchBar';
 import { useAuth } from './hooks/useAuth';
+import { apiUrl, assetUrl } from '@/lib/api';
 
 export default function WaiterApp() {
   const { isChecking, waiterName } = useAuth();
@@ -18,8 +19,6 @@ export default function WaiterApp() {
   const [orderPlaced, setOrderPlaced] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
 
-  const ADMIN_URL = process.env.NEXT_PUBLIC_ADMIN_URL || 'http://localhost:5000';
-
   // ✅ Auto-fill table number from QR scan session
   useEffect(() => {
     const savedTable = sessionStorage.getItem('waiter_table');
@@ -27,7 +26,7 @@ export default function WaiterApp() {
   }, []);
 
   useEffect(() => {
-    fetch('http://localhost:5001/api/menu')
+    fetch(apiUrl('/api/menu'))
       .then(async (res) => {
         const contentType = res.headers.get("content-type");
         if (!res.ok || !contentType || !contentType.includes("application/json")) {
@@ -80,7 +79,7 @@ export default function WaiterApp() {
         return { name: item?.name, price: Number(item?.price), qty };
       });
 
-      const response = await fetch('http://localhost:5001/api/orders', {
+      const response = await fetch(apiUrl('/api/orders'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ table, items: orderItems }),
@@ -106,7 +105,7 @@ export default function WaiterApp() {
         return { name: item?.name, price: Number(item?.price), qty };
       });
 
-      const response = await fetch('http://localhost:5001/api/billing', {
+      const response = await fetch(apiUrl('/api/billing'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ table, items: orderItems }),
@@ -201,7 +200,7 @@ export default function WaiterApp() {
                     ...item,
                     id: String(item._id),
                     price: Number(item.price),
-                    image: item.img?.startsWith('/uploads') ? `${ADMIN_URL}${item.img}` : item.img,
+                    image: item.img?.startsWith('/uploads') ? assetUrl(item.img) : item.img,
                     veg: item.type === "Veg"
                   }}
                   quantity={cart[item._id] || 0}
