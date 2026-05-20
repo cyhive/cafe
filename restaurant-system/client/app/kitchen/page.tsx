@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect, useCallback } from 'react';
 import { CheckCircle, Loader2, Play, Coffee, Utensils, Box, Check, Ban, PlusCircle } from 'lucide-react';
+import { apiUrl } from '@/lib/api';
 
 type OrderStatus = 'pending' | 'preparing' | 'ready' | 'served';
 
@@ -21,8 +22,8 @@ export default function KitchenPage() {
   const fetchData = useCallback(async () => {
     try {
       const [ordersRes, menuRes] = await Promise.all([
-        fetch('http://localhost:5001/api/orders'),
-        fetch('http://localhost:5001/api/menu')
+        fetch(apiUrl('/api/orders')),
+        fetch(apiUrl('/api/menu'))
       ]);
       const ordersData = await ordersRes.json();
       const menuData = await menuRes.json();
@@ -46,7 +47,7 @@ export default function KitchenPage() {
     const newStatus = !currentStatus;
     setMenuItems(prev => prev.map(item => item._id === id ? { ...item, available: newStatus } : item));
     try {
-      await fetch(`http://localhost:5001/api/menu/${id}`, {
+      await fetch(apiUrl(`/api/menu/${id}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ available: newStatus })
@@ -71,7 +72,7 @@ export default function KitchenPage() {
     }));
 
     try {
-      await fetch(`http://localhost:5001/api/orders/${orderId}/item/${encodeURIComponent(itemName)}/accept`, {
+      await fetch(apiUrl(`/api/orders/${orderId}/item/${encodeURIComponent(itemName)}/accept`), {
         method: 'PATCH'
       });
     } catch (error) {
@@ -83,7 +84,7 @@ export default function KitchenPage() {
   const updateCardStatus = async (orderId: string, newStatus: OrderStatus) => {
     setOrders(prev => prev.map(o => o._id === orderId ? { ...o, status: newStatus } : o).filter(o => !(o._id === orderId && newStatus === 'served')));
     try {
-      await fetch(`http://localhost:5001/api/orders/${orderId}`, {
+      await fetch(apiUrl(`/api/orders/${orderId}`), {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus })

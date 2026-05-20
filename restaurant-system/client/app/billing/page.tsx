@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Calculator, Receipt, CreditCard, Banknote, Smartphone, Wallet, X, Clock } from 'lucide-react';
+import { apiUrl } from '@/lib/api';
 
 interface BillingItem {
   name: string;
@@ -28,7 +29,7 @@ export default function BillingPage() {
   const [showReceipt, setShowReceipt] = useState(false);
 
   useEffect(() => {
-    fetch('http://localhost:5001/api/billing')
+    fetch(apiUrl('/api/billing'))
       .then(res => res.json())
       .then(data => { if (Array.isArray(data)) setBills(data); })
       .catch(err => console.error("Fetch billing error:", err));
@@ -61,7 +62,7 @@ export default function BillingPage() {
   const handleCloseBill = async () => {
     if (!selectedBill) return;
     try {
-      await fetch(`http://localhost:5001/api/billing/${selectedBill._id}`, {
+      await fetch(apiUrl(`/api/billing/${selectedBill._id}`), {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

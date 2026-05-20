@@ -16,6 +16,16 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
+### LAN / phone testing (Next.js 16+)
+
+If you open the dev app by **IP** (e.g. `http://192.168.1.10:3000`) instead of `localhost`, Next.js blocks dev resources unless the host is allowlisted. Symptoms: page renders but **buttons do nothing**. This project sets `allowedDevOrigins` in `next.config.ts` (default `192.168.1.10`). If your PC’s IP differs, set in `.env.local`:
+
+```bash
+ALLOWED_DEV_ORIGINS=192.168.1.5,192.168.1.12
+```
+
+Use **host only** (no `http://` or port). Restart `npm run dev` after changing.
+
 You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
