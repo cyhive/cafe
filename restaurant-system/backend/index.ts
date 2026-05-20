@@ -8,17 +8,14 @@ import { fileURLToPath } from 'url';
 
 dotenv.config();
 const app = express();
-
 app.use(cors()); 
 app.use(express.json());
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 const MONGODB_URI = process.env.MONGODB_URI || "";
-
 mongoose.connect(MONGODB_URI)
   .then(() => console.log("✅ Database Connected: cafedb"))
   .catch(err => console.error("❌ MongoDB Error:", err.message));
@@ -33,68 +30,63 @@ const MenuSchema = new mongoose.Schema({
   img: String,
   available: { type: Boolean, default: true }
 }, { timestamps: true });
-
 const Menu = mongoose.model('Menu', MenuSchema, 'menu');
 
-// --- PHONE NUMBER SCHEMA (updated with name) ---
+// --- PHONE NUMBER SCHEMA ---
 const PhoneSchema = new mongoose.Schema({
-  name: { type: String, required: true },       // ✅ Added name field
+  name: { type: String, required: true },
   phone: { type: String, required: true, unique: true },
   createdAt: { type: Date, default: Date.now }
 });
-
 const PhoneNumber = mongoose.model('PhoneNumber', PhoneSchema, 'phonenumber');
+
+// ✅ OTP STORE — temporary, auto-expires after 5 minutes
+const OtpSchema = new mongoose.Schema({
+  phone: { type: String, required: true },
+  otp: { type: String, required: true },
+  name: { type: String, required: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } }
+});
+const OtpStore = mongoose.model('OtpStore', OtpSchema, 'otp_store');
 
 // --- ORDER SCHEMA ---
 const OrderSchema = new mongoose.Schema({
   table: { type: String, required: true },
-  items: [
-    {
-      name: { type: String, required: true },
-      price: { type: Number, required: true },
-      qty: { type: Number, default: 1 },
-      itemStatus: { type: String, default: 'pending', enum: ['pending', 'accepted'] }
-    }
-  ],
-  status: { 
-    type: String, 
-    default: 'pending', 
-    enum: ['pending', 'preparing', 'ready', 'served'] 
-  },
+  items: [{
+    name: { type: String, required: true },
+    price: { type: Number, required: true },
+    qty: { type: Number, default: 1 },
+    itemStatus: { type: String, default: 'pending', enum: ['pending', 'accepted'] }
+  }],
+  status: { type: String, default: 'pending', enum: ['pending', 'preparing', 'ready', 'served'] },
   createdAt: { type: Date, default: Date.now }
 });
-
 const Order = mongoose.model('Order', OrderSchema, 'cafedb');
 
 // --- BILLING SCHEMA ---
 const BillingSchema = new mongoose.Schema({
   table: { type: String, required: true },
-  items: [
-    {
-      name: { type: String, required: true },
-      price: { type: Number, required: true },
-      qty: { type: Number, required: true },
-      subtotal: { type: Number, required: true }
-    }
-  ],
+  items: [{
+    name: { type: String, required: true },
+    price: { type: Number, required: true },
+    qty: { type: Number, required: true },
+    subtotal: { type: Number, required: true }
+  }],
   grandTotal: { type: Number, required: true },
   paymentMethod: { type: String, default: 'Cash' },
   createdAt: { type: Date, default: Date.now }
 });
-
 const Billing = mongoose.model('Billing', BillingSchema, 'billing');
 
 // --- HISTORY SCHEMA ---
 const HistorySchema = new mongoose.Schema({
   table: { type: String, required: true },
-  items: [
-    {
-      name: { type: String, required: true },
-      price: { type: Number, required: true },
-      qty: { type: Number, required: true },
-      subtotal: { type: Number, required: true }
-    }
-  ],
+  items: [{
+    name: { type: String, required: true },
+    price: { type: Number, required: true },
+    qty: { type: Number, required: true },
+    subtotal: { type: Number, required: true }
+  }],
   grandTotal: { type: Number, required: true },
   subtotal: { type: Number, required: true },
   discount: { type: Number, default: 0 },
@@ -107,69 +99,99 @@ const HistorySchema = new mongoose.Schema({
   paymentMethod: { type: String, required: true },
   billedAt: { type: Date, default: Date.now }
 });
-
 const History = mongoose.model('History', HistorySchema, 'history');
 
-// --- ROUTES ---
-
-app.get('/', (req, res) => {
-  res.send('Backend API is running on port 5001');
-});
+app.get('/', (req, res) => res.send('Backend API is running on port 5001'));
 
 // =============================================
-// --- AUTH ROUTES ---
+// --- OTP AUTH ROUTES ---
 // =============================================
 
-// SIGNUP — save name + phone
-app.post('/api/auth/signup', async (req: Request, res: Response) => {
+// STEP 1: Generate and log OTP to terminal
+app.post('/api/auth/send-otp', async (req: Request, res: Response) => {
   try {
     const { name, phone } = req.body;
 
     if (!name || name.trim().length < 2) {
-      return res.status(400).json({ error: "Please enter your full name" });
+      return res.status(400).json({ error: "Please enter your full name." });
+    }
+    if (!phone || phone.trim().length !== 10) {
+      return res.status(400).json({ error: "Enter a valid 10-digit phone number." });
     }
 
-    if (!phone || phone.trim().length < 10) {
-      return res.status(400).json({ error: "Enter a valid 10-digit phone number" });
-    }
+    const cleanPhone = phone.trim();
 
-    const existing = await PhoneNumber.findOne({ phone: phone.trim() });
-    if (existing) {
-      return res.status(409).json({ error: "This number is already registered. Please login." });
-    }
+    // Generate 6-digit OTP
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const expiresAt = new Date(Date.now() + 5 * 60 * 1000); // 5 minutes
 
-    await PhoneNumber.create({ name: name.trim(), phone: phone.trim() });
-    console.log(`✅ New user signed up: ${name} — ${phone}`);
-    res.status(201).json({ success: true, message: "Signup successful! You can now login." });
+    // Remove any existing OTP for this phone, then save new one
+    await OtpStore.findOneAndDelete({ phone: cleanPhone });
+    await OtpStore.create({ phone: cleanPhone, otp, name: name.trim(), expiresAt });
+
+    // ✅ Print OTP clearly in terminal instead of sending SMS
+    console.log('\n========================================');
+    console.log(`📱 OTP REQUEST`);
+    console.log(`   Name  : ${name.trim()}`);
+    console.log(`   Phone : +91 ${cleanPhone}`);
+    console.log(`   OTP   : ${otp}`);
+    console.log(`   Expiry: 5 minutes`);
+    console.log('========================================\n');
+
+    res.status(200).json({ success: true, message: "OTP generated. Check backend terminal." });
 
   } catch (error) {
-    console.error("Signup error:", error);
-    res.status(500).json({ error: "Signup failed. Please try again." });
+    console.error("Send OTP error:", error);
+    res.status(500).json({ error: "Failed to generate OTP. Please try again." });
   }
 });
 
-// LOGIN — return name + phone on success
-app.post('/api/auth/login', async (req: Request, res: Response) => {
+// STEP 2: Verify OTP
+app.post('/api/auth/verify-otp', async (req: Request, res: Response) => {
   try {
-    const { phone } = req.body;
+    const { phone, otp } = req.body;
 
-    if (!phone || phone.trim().length < 10) {
-      return res.status(400).json({ error: "Enter a valid 10-digit phone number" });
+    if (!phone || !otp) {
+      return res.status(400).json({ error: "Phone and OTP are required." });
     }
 
-    const user = await PhoneNumber.findOne({ phone: phone.trim() });
+    const cleanPhone = phone.trim();
+    const otpRecord = await OtpStore.findOne({ phone: cleanPhone });
 
-    if (!user) {
-      return res.status(404).json({ error: "Number not registered. Please signup first." });
+    if (!otpRecord) {
+      return res.status(404).json({ error: "OTP expired or not found. Please request a new one." });
     }
 
-    console.log(`✅ User logged in: ${user.name} — ${phone}`);
-    // ✅ Return name too so frontend can store it in session
-    res.status(200).json({ success: true, message: "Login successful!", phone: user.phone, name: user.name });
+    if (otpRecord.otp !== otp.trim()) {
+      return res.status(401).json({ error: "Incorrect OTP. Please try again." });
+    }
+
+    if (new Date() > otpRecord.expiresAt) {
+      await OtpStore.findOneAndDelete({ phone: cleanPhone });
+      return res.status(410).json({ error: "OTP has expired. Please request a new one." });
+    }
+
+    // ✅ OTP verified — upsert user in phonenumber collection
+    const user = await PhoneNumber.findOneAndUpdate(
+      { phone: cleanPhone },
+      { name: otpRecord.name, phone: cleanPhone },
+      { upsert: true, new: true }
+    );
+
+    // Clean up OTP record
+    await OtpStore.findOneAndDelete({ phone: cleanPhone });
+
+    console.log(`✅ OTP verified for ${user.name} — +91${cleanPhone}`);
+    res.status(200).json({
+      success: true,
+      message: "Verified successfully!",
+      phone: user.phone,
+      name: user.name
+    });
 
   } catch (error) {
-    console.error("Login error:", error);
-    res.status(500).json({ error: "Login failed. Please try again." });
+    console.error("Verify OTP error:", error);
+    res.status(500).json({ error: "Verification failed. Please try again." });
   }
 });
 
@@ -216,27 +238,18 @@ app.get('/api/orders', async (req: Request, res: Response) => {
 app.post('/api/orders', async (req: Request, res: Response) => {
   try {
     const { table, items } = req.body;
-
-    const existingOrder = await Order.findOne({
-      table,
-      status: { $in: ['pending', 'preparing'] }
-    });
+    const existingOrder = await Order.findOne({ table, status: { $in: ['pending', 'preparing'] } });
 
     if (existingOrder) {
       const incomingAdditions = items.filter((incoming: any) => 
         !existingOrder.items.some(existing => existing.name === incoming.name && existing.itemStatus === 'accepted')
       );
-
       if (incomingAdditions.length > 0) {
         const addedItems = incomingAdditions.map((item: any) => ({
-          name: item.name,
-          price: Number(item.price),
-          qty: Number(item.qty),
-          itemStatus: 'pending'
+          name: item.name, price: Number(item.price), qty: Number(item.qty), itemStatus: 'pending'
         }));
         existingOrder.items.push(...addedItems);
         await existingOrder.save();
-        console.log(`➕ Appended Add-Ons to Table ${table}`);
         return res.status(200).json(existingOrder);
       }
       return res.status(200).json(existingOrder);
@@ -244,19 +257,12 @@ app.post('/api/orders', async (req: Request, res: Response) => {
 
     const newOrder = await Order.create({
       table,
-      items: items.map((item: any) => ({ 
-        name: item.name,
-        price: Number(item.price),
-        qty: Number(item.qty),
-        itemStatus: 'accepted'
+      items: items.map((item: any) => ({
+        name: item.name, price: Number(item.price), qty: Number(item.qty), itemStatus: 'accepted'
       }))
     });
-    
-    console.log(`🆕 Created order for Table ${table}`);
     res.status(201).json(newOrder);
-
   } catch (error) {
-    console.error("Order error:", error);
     res.status(500).json({ error: "Failed to process order" });
   }
 });
@@ -281,9 +287,7 @@ app.patch('/api/orders/:id', async (req: Request, res: Response) => {
     const { id } = req.params;
     const { status } = req.body;
     const updateObj: any = { status };
-    if (status === 'preparing') {
-      updateObj["items.$[].itemStatus"] = "accepted";
-    }
+    if (status === 'preparing') updateObj["items.$[].itemStatus"] = "accepted";
     const updatedOrder = await Order.findByIdAndUpdate(id, updateObj, { new: true });
     if (!updatedOrder) return res.status(404).json({ error: "Order not found" });
     res.json(updatedOrder);
@@ -308,29 +312,16 @@ app.get('/api/billing', async (req: Request, res: Response) => {
 app.post('/api/billing', async (req: Request, res: Response) => {
   try {
     const { table, items } = req.body;
-
     if (!table) return res.status(400).json({ error: "Table number is required" });
     if (!Array.isArray(items) || items.length === 0)
       return res.status(400).json({ error: "Items array is required" });
 
-    for (const item of items) {
-      if (!item.name || typeof item.price !== 'number' || typeof item.qty !== 'number') {
-        return res.status(400).json({ error: `Invalid item data: ${JSON.stringify(item)}` });
-      }
-    }
-
     const processedItems = items.map((item: any) => ({
-      name: item.name,
-      price: item.price,
-      qty: item.qty,
-      subtotal: item.price * item.qty
+      name: item.name, price: item.price, qty: item.qty, subtotal: item.price * item.qty
     }));
-
     const grandTotal = processedItems.reduce((acc, item) => acc + item.subtotal, 0);
     const newBill = await Billing.create({ table, items: processedItems, grandTotal });
-    console.log(`✅ Bill created for Table ${table} | Total: ₹${grandTotal}`);
     res.status(201).json(newBill);
-
   } catch (error) {
     res.status(500).json({ error: "Billing failed" });
   }
@@ -342,37 +333,15 @@ app.delete('/api/billing/:id', async (req: Request, res: Response) => {
     const bill = await Billing.findById(id);
     if (!bill) return res.status(404).json({ error: "Bill not found" });
 
-    const {
-      paymentMethod = 'Cash',
-      discount = 0,
-      discountType = '₹',
-      discountAmount = 0,
-      taxableAmount,
-      cgst,
-      sgst,
-      netPayable
-    } = req.body;
+    const { paymentMethod = 'Cash', discount = 0, discountType = '₹', discountAmount = 0, taxableAmount, cgst, sgst, netPayable } = req.body;
 
     await History.create({
-      table: bill.table,
-      items: bill.items,
-      grandTotal: bill.grandTotal,
-      subtotal: bill.grandTotal,
-      discount,
-      discountType,
-      discountAmount,
-      taxableAmount,
-      cgst,
-      sgst,
-      netPayable,
-      paymentMethod,
-      billedAt: new Date()
+      table: bill.table, items: bill.items, grandTotal: bill.grandTotal,
+      subtotal: bill.grandTotal, discount, discountType, discountAmount,
+      taxableAmount, cgst, sgst, netPayable, paymentMethod, billedAt: new Date()
     });
-
     await Billing.findByIdAndDelete(id);
-    console.log(`📋 Bill archived for Table ${bill.table} | ₹${netPayable} via ${paymentMethod}`);
     res.json({ success: true, message: "Bill closed and saved to history" });
-
   } catch (error) {
     res.status(500).json({ error: "Could not close bill" });
   }
@@ -392,5 +361,4 @@ app.get('/api/history', async (req: Request, res: Response) => {
 });
 
 const PORT = 5001;
-app.listen(PORT,'0.0.0.0', () => console.log(`🚀 Backend live at http://localhost:${PORT}`));
-
+app.listen(PORT, '0.0.0.0', () => console.log(`🚀 Backend live at http://localhost:${PORT}`));
